@@ -438,3 +438,24 @@ label.ck input{width:auto}
 }
 .net-storage-meter progress{accent-color:var(--acc)}
 .net-workspace-files article{border-color:var(--line)}
+/* Amin chat */
+.nav-emoji{font-size:16px;line-height:1}
+.chat-wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.chat-head{display:flex;gap:10px;align-items:center}
+.chat-head .chat-ava{font-size:28px}
+.chat-head h1{margin:0}
+.chat-thread{display:flex;flex-direction:column;gap:8px;min-height:180px;max-height:calc(100dvh - 330px);overflow-y:auto;padding:2px}
+.chat-row{display:flex;gap:8px;align-items:flex-end}
+.chat-row.me{justify-content:flex-end}
+.chat-ava{font-size:18px;flex:none;padding-bottom:2px}
+.chat-bubble{max-width:78%;background:var(--card2);border:1px solid var(--line);border-radius:var(--r);padding:9px 12px}
+.chat-bubble.me{background:var(--brand-soft);border-color:var(--acc)}
+.chat-bubble.failed{border-color:var(--blocked)}
+.chat-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-meta{font-size:12px;color:var(--mut);margin-top:4px;text-align:right}
+.chat-row.amin .chat-meta{text-align:left}
+.chat-wait{color:var(--paused)}.chat-fail{color:var(--blocked)}
+.chat-form{display:flex;gap:8px;align-items:flex-end}
+.chat-form textarea{min-height:44px;max-height:140px}
+.chat-setup{background:var(--code-block);border-radius:10px;padding:10px 12px;overflow-x:auto;font-size:12.5px}
+button.mini{padding:2px 9px;font-size:12.5px;border-radius:8px}

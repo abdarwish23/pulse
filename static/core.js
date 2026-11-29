@@ -82,7 +82,7 @@ const ICONS = {
 const icon = (n, cls = "ic") => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;
 const SECTIONS = [["today", "Today", "#/"], ["projects", "Projects", "#/projects"], ["notes", "Notes", "#/notes"],
   ["todos", "Todos", "#/todos"], ["reminders", "Reminders", "#/reminders"], ["memory", "Memory", "#/memory"],
-  ["social", "Social", "#/social"], ["network", "Agents", "#/agents"]];
+  ["social", "Social", "#/social"], ["network", "Agents", "#/agents"], ["amin", "Amin", "#/amin"]];
 const ICONS_SOCIAL = '<path d="M4 4h16v12H4zM8 20h8M12 16v4M8 8h8M8 11h5"/>';
 const PRIO = {1: "high", 2: "normal", 3: "low"};
 const lockMark = x => x.private ? `<span class="lock" title="Private: hidden from agents">${icon("lock", "ic xs")}</span>` : "";
@@ -131,7 +131,7 @@ function md(src) {
 function renderNav(active) {
   const sections = SECTIONS.filter(([k]) => k !== "social" || ME.social_posting);
   const links = sections.map(([k, l, h]) =>
-    `<a class="nav-i ${active === k ? "on" : ""}" href="${h}">${k === "social" ? `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS_SOCIAL}</svg>` : icon(k)}<span>${l}</span></a>`).join("");
+    `<a class="nav-i ${active === k ? "on" : ""}" href="${h}">${k === "amin" ? `<span class="nav-emoji" aria-hidden="true">🦅</span>` : k === "social" ? `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS_SOCIAL}</svg>` : icon(k)}<span>${l}</span></a>`).join("");
   $("#nav").innerHTML = links; $("#bnav").innerHTML = links;
   $("#tabs").style.display = active === "projects" ? "" : "none";
 }
@@ -142,6 +142,7 @@ async function refreshBell() {
 
 async function route() {
   if (typeof drag !== "undefined" && drag) return;
+  if (typeof aminStop === "function") aminStop();  // renderAmin restarts its own poll
   const h = location.hash || "#/";
   let m;
   try {
@@ -159,6 +160,7 @@ async function route() {
     else if (h.startsWith("#/memory")) { renderNav("memory"); await renderMemory(); }
     else if (h.startsWith("#/social")) { renderNav("social"); await renderSocial(); }
     else if (h.startsWith("#/agents")) { renderNav("network"); await renderNetwork(); }
+    else if (h.startsWith("#/amin")) { renderNav("amin"); await renderAmin(); }
     else if (h.startsWith("#/inbox")) { renderNav(""); await renderInbox(); }
     else { renderNav("today"); await renderToday(); }
   } catch (e) { if (!loginShown) { $("#app").innerHTML = ""; fail(e); } return; }

@@ -16,7 +16,7 @@ Who can do what
   `trust_localhost` for requests that come straight from 127.0.0.1.
 - Everything else gets 401. Items marked private are never returned to agents.
 """
-import base64, calendar, hashlib, hmac, html, ipaddress, json, os, queue, re, sqlite3, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
+import base64, calendar, hashlib, hmac, html, ipaddress, json, os, queue, re, secrets, sqlite3, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -1450,6 +1450,113 @@ def today_view(con, role):
             "active_projects": projects}
 
 
+# ---------- Amin chat ----------
+# Transport design: the chat page is the owner's direct line to Amin
+# (vps/amin), carried by the ordinary agent network — no new machinery.
+# Sending creates a normal network message request via
+# agent_network.create_request, so it inherits the network's grants,
+# payload validation ({'message': text}, <=8000 chars), idempotency keys
+# and pending caps unchanged. The network HTTP API deliberately refuses
+# owner-originated requests ("agent credential required": a request's
+# sender must be an enrolled agent), so the server originates chat
+# requests itself, behind the owner session, from a dedicated enrolled
+# identity: owner/chat (device 'owner', name 'chat'). Amin claims chat
+# requests on his normal check-in cadence and answers by completing them;
+# the completion result's 'message' becomes the reply in the thread.
+# Requests Amin initiates to owner/chat appear in the same thread.
+# Chat text is plain conversation — never an AMIN:-prefixed decision
+# payload — so Amin treats it as the owner talking, not a decision ask.
+# One-time server setup (owner; Agents page, network CLI or MCP):
+#   enroll device=owner name=chat capabilities=[message]
+#   enroll device=vps  name=amin capabilities=[message]
+#   grant source=vps/amin requester=owner/chat kind=message
+#   grant source=owner/chat requester=vps/amin kind=message (Amin-initiated)
+AMIN_AGENT = "vps/amin"
+AMIN_CHAT_SENDER = "owner/chat"
+
+
+def _amin_setup(con):
+    """(amin agent row or None, chat_ready): chat is ready when both
+    identities are enrolled and active and the owner->Amin grant exists."""
+    amin = con.execute("SELECT * FROM network_agents WHERE id=?", (AMIN_AGENT,)).fetchone()
+    chat = con.execute("SELECT 1 FROM network_agents WHERE id=? AND revoked=0",
+                       (AMIN_CHAT_SENDER,)).fetchone()
+    grant = con.execute("SELECT 1 FROM network_grants WHERE source=? AND requester=?"
+                        " AND kind='message' AND share=''", (AMIN_AGENT, AMIN_CHAT_SENDER)).fetchone()
+    return amin, bool(amin and not amin["revoked"] and chat and grant)
+
+
+def _amin_presence(con):
+    rows = con.execute("SELECT state,last_seen FROM network_sessions WHERE agent=?"
+                       " ORDER BY last_seen DESC LIMIT 16", (AMIN_AGENT,)).fetchall()
+    last = max((r["last_seen"] for r in rows), default=None)
+    live = [r for r in rows if r["last_seen"] > agent_network.stamp() - agent_network.PRESENCE_SECONDS]
+    return ("busy" if any(r["state"] == "busy" for r in live) else "ready" if live else "offline"), last
+
+
+def _amin_thread(con):
+    """The owner<->Amin thread, oldest first, as flat chat messages."""
+    rows = con.execute("SELECT * FROM network_requests WHERE kind='message' AND"
+                       " ((sender=? AND recipient=?) OR (sender=? AND recipient=?))"
+                       " ORDER BY created_at ASC, id ASC LIMIT 400",
+                       (AMIN_CHAT_SENDER, AMIN_AGENT, AMIN_AGENT, AMIN_CHAT_SENDER)).fetchall()
+    msgs = []
+    for row in rows:
+        r = agent_network.request_out(con, row)
+        text = (r["payload"] or {}).get("message", "")
+        if r["sender"] == AMIN_AGENT:  # Amin-initiated: his words are the payload
+            msgs.append({"id": r["id"], "from": "amin", "text": text,
+                         "ts": r["created_at"], "status": r["status"]})
+            continue
+        msgs.append({"id": r["id"], "from": "owner", "text": text,
+                     "ts": r["created_at"], "status": r["status"]})
+        if r["status"] == "completed":
+            res = r["result"] or {}
+            reply = res.get("message") if isinstance(res, dict) else None
+            if not isinstance(reply, str):
+                reply = json.dumps(res) if res else ""
+            msgs.append({"id": r["id"] + "/reply", "from": "amin", "text": reply,
+                         "ts": r["finished_at"] or r["updated_at"] or r["created_at"],
+                         "status": "completed"})
+        elif r["status"] == "failed":
+            msgs.append({"id": r["id"] + "/reply", "from": "amin", "failed": True,
+                         "text": r["error"] or "Amin couldn't answer that one.",
+                         "ts": r["finished_at"] or r["updated_at"] or r["created_at"],
+                         "status": "failed"})
+    return msgs
+
+
+def amin_chat_route(h, con, method, parts, q, who, role):
+    """GET/POST /api/amin/chat — owner-only. Returns (code, body) or None."""
+    if parts != ["amin", "chat"]:
+        return None
+    need(role == "user", "only the owner can chat with Amin", 403)
+    need(CONFIG.get("agent_network", {}).get("enabled") is True, "agent network is disabled", 404)
+    amin, ready = _amin_setup(con)
+    if method == "GET":
+        status, last_seen = _amin_presence(con)
+        return 200, {"amin": {"id": AMIN_AGENT, "enrolled": bool(amin and not amin["revoked"]),
+                              "status": status if amin else "offline", "last_seen": last_seen},
+                     "chat_ready": ready, "messages": _amin_thread(con)}
+    if method == "POST":
+        need(ready, "Amin chat is not set up on this server yet: enroll owner/chat and"
+                    " vps/amin, then grant owner/chat -> vps/amin (message)", 409)
+        b = h.body()
+        msg = b.get("message")
+        need(isinstance(msg, str) and bool(msg.strip()), "message required")
+        key = b.get("idempotency_key") or "chat-" + secrets.token_hex(12)
+        need(isinstance(key, str) and len(key) <= 100, "invalid idempotency_key")
+        try:
+            r = agent_network.create_request(con, AMIN_CHAT_SENDER, {
+                "recipient": AMIN_AGENT, "kind": "message", "share": "",
+                "payload": {"message": msg.strip()}, "idempotency_key": key,
+                "ttl_seconds": 7 * 86400})
+        except agent_network.NetworkError as e:
+            raise ApiError(e.code, e.message)
+        return 201, {"request": r, "messages": _amin_thread(con)}
+    raise ApiError(405, "method not allowed")
+
+
 # ---------- routes ----------
 def route_personal(h, con, method, parts, q, who, role):
     """Returns (code, body) or None if the path is not a personal-hub route."""
@@ -1845,6 +1952,9 @@ class Handler(BaseHTTPRequestHandler):
                 log(con, c["project"], who, "card", f"Removed card: {c['title']}")
                 return 200, {"deleted": c["id"]}
         r = social_route(self, con, method, parts, q, who, role)
+        if r:
+            return r
+        r = amin_chat_route(self, con, method, parts, q, who, role)
         if r:
             return r
         r = route_personal(self, con, method, parts, q, who, role)
