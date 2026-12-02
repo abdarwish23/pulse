@@ -4,8 +4,12 @@ const SCOLS = [["draft", "Drafts", "Proposed by you or your agents"], ["approved
   ["scheduled", "Scheduled", "Waiting for their post time"], ["posted", "Posted", "Published — failures appear here too"]];
 const SOCIAL_STATUSES = ["draft", "approved", "scheduled", "posted", "failed", "cancelled"];
 
-const socialRow = p => `<div class="spost" data-id="${p.id}">
-  <div class="st" dir="auto">${esc(p.text).slice(0, 500)}${p.text.length > 500 ? "…" : ""}</div>
+const socialRow = p => {
+  const long = p.text.length > 500;
+  const pv = long ? p.text.slice(0, 500).replace(/\s+\S*$/, "") + "…" : p.text;
+  return `<div class="spost" data-id="${p.id}">
+  <div class="st${long ? " xp" : ""}" dir="auto"><span class="pv">${esc(pv)}</span>${long ? `<span class="fl" hidden>${esc(p.text)}</span>` : ""}</div>
+  ${long ? `<button class="mini smore" data-a="expand">Show full text ▾</button>` : ""}
   ${(p.media || []).map((m, i) => `<img class="smedia" loading="lazy" alt="${esc(m)}" data-post="${p.id}" data-n="${i}" src="">`).join("")}
   <div class="sm">
     <span class="chip">${esc(p.platform)}</span>
@@ -24,6 +28,7 @@ const socialRow = p => `<div class="spost" data-id="${p.id}">
     ${["draft", "approved", "scheduled"].includes(p.status) && ME.role === "user" ? `<button class="mini" data-a="cancel">Cancel</button>` : ""}
     ${["draft", "approved", "scheduled", "cancelled", "failed"].includes(p.status) && ME.role === "user" ? `<button class="mini danger" data-a="delete">Delete</button>` : ""}
   </div></div>`;
+};
 
 function socialThumb(el) {
   api("GET", `/social/${el.dataset.post}/media/${el.dataset.n}`).then(m => {
@@ -65,7 +70,14 @@ async function renderSocial() {
     const id = el.dataset.id;
     el.onclick = e => {
       const a = e.target.closest("button")?.dataset.a;
-      if (a === "approve") run(() => api("POST", `/social/${id}/approve`));
+      if (a === "expand" || (!a && e.target.closest(".st") && el.querySelector(".fl"))) {
+        const fl = el.querySelector(".fl"), pv = el.querySelector(".pv");
+        const open = fl.hidden;
+        fl.hidden = !open; pv.hidden = open;
+        const b = el.querySelector('[data-a="expand"]');
+        if (b) b.textContent = open ? "Show less ▴" : "Show full text ▾";
+      }
+      else if (a === "approve") run(() => api("POST", `/social/${id}/approve`));
       else if (a === "schedule" || a === "reschedule") {
         const due = prompt("Post at? (YYYY-MM-DD HH:MM or 'tomorrow 09:00', server local time)");
         if (due) run(() => api("POST", `/social/${id}/schedule`, {due}));
