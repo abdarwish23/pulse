@@ -109,6 +109,15 @@ class TestSocial(unittest.TestCase):
         owner_call("DELETE", f"/api/social/{p['id']}")
         self.assertEqual(call("GET", f"/api/social/{p['id']}/media/0")["HTTP"], 404)
 
+    def test_video_media_roundtrip(self):
+        p = call("POST", "/api/social", {"text": "with video"})
+        mp4 = base64.b64encode(b"\x00\x00\x00\x18ftypmp42" + b"0" * 40).decode()
+        out = call("POST", f"/api/social/{p['id']}/media", {"filename": "clip.mp4", "data_b64": mp4})
+        self.assertEqual(out["media"], [f"{p['id']}-0-clip.mp4"])
+        got = call("GET", f"/api/social/{p['id']}/media/0")
+        self.assertEqual(got["mime"], "video/mp4")
+        self.assertEqual(base64.b64decode(got["data_b64"]), base64.b64decode(mp4))
+
     def test_reject_bad_media_and_text(self):
         p = call("POST", "/api/social", {"text": "bad ext"})
         self.assertEqual(call("POST", f"/api/social/{p['id']}/media",

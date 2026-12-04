@@ -10,7 +10,9 @@ const socialRow = p => {
   return `<div class="spost" data-id="${p.id}">
   <div class="st${long ? " xp" : ""}" dir="auto"><span class="pv">${esc(pv)}</span>${long ? `<span class="fl" hidden>${esc(p.text)}</span>` : ""}</div>
   ${long ? `<button class="mini smore" data-a="expand">Show full text ▾</button>` : ""}
-  ${(p.media || []).map((m, i) => `<img class="smedia" loading="lazy" alt="${esc(m)}" data-post="${p.id}" data-n="${i}" src="">`).join("")}
+  ${(p.media || []).map((m, i) => /\.(mp4|mov|webm)$/i.test(m)
+    ? `<video class="smedia" data-post="${p.id}" data-n="${i}" src="" controls playsinline preload="metadata"></video>`
+    : `<img class="smedia" loading="lazy" alt="${esc(m)}" data-post="${p.id}" data-n="${i}" src="">`).join("")}
   <div class="sm">
     <span class="chip">${esc(p.platform)}</span>
     ${p.status === "scheduled" ? `<span class="due">${esc(p.due_local)}</span>` : ""}
@@ -45,7 +47,7 @@ async function renderSocial() {
     <form class="panel quick" id="sform">
       <textarea name="text" rows="2" placeholder="Draft a post… (agents can propose drafts via the API/MCP)" dir="auto" required maxlength="3000"></textarea>
       <select name="platform"><option value="linkedin">LinkedIn</option></select>
-      <input name="image" type="file" accept=".png,.jpg,.jpeg,.webp,.gif" title="Optional image">
+      <input name="image" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" title="Optional image or video">
       <button class="pri">Add draft</button>
     </form>
     <div class="sboard">

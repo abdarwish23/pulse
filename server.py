@@ -35,7 +35,7 @@ STATUSES = ("idea", "active", "blocked", "paused", "done")
 # post into `approved`; agents may create drafts and schedule approved posts.
 SOCIAL_COLUMNS = {"draft": "Drafts", "approved": "Approved", "scheduled": "Scheduled", "posted": "Posted"}
 SOCIAL_PLATFORMS = {"linkedin": 3000, "x": 280}   # platform -> max text length
-SOCIAL_MAX_MEDIA = 12 * 1024 * 1024               # bytes per uploaded image
+SOCIAL_MAX_MEDIA = 12 * 1024 * 1024               # bytes per uploaded media file (image or video)
 SOCIAL_MEDIA_DIR = "social_media"
 # Kanban columns, left to right. Fixed: every project has exactly these five.
 COLUMNS = {"ideas": "Ideas", "todo": "To do", "doing": "In progress", "done": "Done", "blocked": "Blocked"}
@@ -1290,7 +1290,8 @@ def _social_media_file(pid, n, filename):
     """Validate and return the stored path for an uploaded media file."""
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(filename))[:80]
     ext = os.path.splitext(safe)[1].lower()
-    need(ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"), "only png/jpg/jpeg/webp/gif images are supported")
+    need(ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm"),
+         "only png/jpg/jpeg/webp/gif images or mp4/mov/webm videos are supported")
     folder = DB_PATH.parent / SOCIAL_MEDIA_DIR
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     return folder / f"{pid}-{n}-{safe}"
@@ -1412,7 +1413,8 @@ def social_route(h, con, method, parts, q, who, role):
 
 SOCIAL_MAX_BODY = SOCIAL_MAX_MEDIA + 64 * 1024   # media uploads ride inside one JSON body
 MIME_BY_EXT = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-               ".webp": "image/webp", ".gif": "image/gif"}
+               ".webp": "image/webp", ".gif": "image/gif",
+               ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 
 
 def social_media_path(name):
