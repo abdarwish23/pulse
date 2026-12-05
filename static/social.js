@@ -34,7 +34,16 @@ const socialRow = p => {
 
 function socialThumb(el) {
   api("GET", `/social/${el.dataset.post}/media/${el.dataset.n}`).then(m => {
-    el.src = `data:${m.mime};base64,${m.data_b64}`;
+    if (el.tagName === "VIDEO") {
+      // Safari won't play video from a (multi-MB) data: URI — hand it a blob URL instead.
+      const bin = atob(m.data_b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      el.src = URL.createObjectURL(new Blob([bytes], {type: m.mime}));
+      el.load();
+    } else {
+      el.src = `data:${m.mime};base64,${m.data_b64}`;
+    }
   }).catch(() => el.remove());
 }
 
