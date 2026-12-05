@@ -191,6 +191,7 @@ label.ck input{width:auto}
 .spost .st.xp{cursor:pointer}
 .spost .smore{align-self:flex-start;color:var(--acc)}
 .smedia{max-width:100%;max-height:160px;border-radius:8px;object-fit:cover}
+video.smedia{width:100%;max-height:480px;object-fit:contain;background:#000}
 .spost .sm{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px}
 .sactions{display:flex;gap:6px;flex-wrap:wrap}
 .mini{font-size:12px;padding:3px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
