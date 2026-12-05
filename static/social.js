@@ -11,7 +11,7 @@ const socialRow = p => {
   <div class="st${long ? " xp" : ""}" dir="auto"><span class="pv">${esc(pv)}</span>${long ? `<span class="fl" hidden>${esc(p.text)}</span>` : ""}</div>
   ${long ? `<button class="mini smore" data-a="expand">Show full text ▾</button>` : ""}
   ${(p.media || []).map((m, i) => /\.(mp4|mov|webm)$/i.test(m)
-    ? `<video class="smedia" data-post="${p.id}" data-n="${i}" src="" controls playsinline preload="metadata"></video>`
+    ? `<video class="smedia" src="/api/social/${p.id}/media/${i}/raw" controls playsinline preload="metadata"></video>`
     : `<img class="smedia" loading="lazy" alt="${esc(m)}" data-post="${p.id}" data-n="${i}" src="">`).join("")}
   <div class="sm">
     <span class="chip">${esc(p.platform)}</span>
@@ -34,16 +34,7 @@ const socialRow = p => {
 
 function socialThumb(el) {
   api("GET", `/social/${el.dataset.post}/media/${el.dataset.n}`).then(m => {
-    if (el.tagName === "VIDEO") {
-      // Safari won't play video from a (multi-MB) data: URI — hand it a blob URL instead.
-      const bin = atob(m.data_b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      el.src = URL.createObjectURL(new Blob([bytes], {type: m.mime}));
-      el.load();
-    } else {
-      el.src = `data:${m.mime};base64,${m.data_b64}`;
-    }
+    el.src = `data:${m.mime};base64,${m.data_b64}`;
   }).catch(() => el.remove());
 }
 
@@ -64,7 +55,7 @@ async function renderSocial() {
         <span class="mut sm" style="font-weight:normal">${esc(hint)}</span></h3>
         ${by[k].map(socialRow).join("") || `<p class="mut sm">Empty</p>`}</section>`).join("")}
     </div>`;
-  $$(".smedia").forEach(socialThumb);
+  $$("img.smedia").forEach(socialThumb);
   const f = $("#sform");
   f.onsubmit = async e => {
     e.preventDefault();

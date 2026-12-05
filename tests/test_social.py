@@ -118,6 +118,37 @@ class TestSocial(unittest.TestCase):
         self.assertEqual(got["mime"], "video/mp4")
         self.assertEqual(base64.b64decode(got["data_b64"]), base64.b64decode(mp4))
 
+    def test_raw_media_stream(self):
+        import urllib.request, urllib.error
+        p = call("POST", "/api/social", {"text": "raw stream"})
+        payload = b"\x00\x00\x00\x18ftypmp42" + bytes(range(256)) * 4
+        call("POST", f"/api/social/{p['id']}/media",
+             {"filename": "clip.mp4", "data_b64": base64.b64encode(payload).decode()})
+
+        def raw_get(path, headers=None, auth=True):
+            req = urllib.request.Request(test_pulse.BASE + path, method="GET")
+            if auth:
+                req.add_header("Authorization", "Bearer " + test_pulse.TOKEN)
+            for k, v in (headers or {}).items():
+                req.add_header(k, v)
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status, r.headers, r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.headers, e.read()
+
+        code, h, data = raw_get(f"/api/social/{p['id']}/media/0/raw")
+        self.assertEqual(code, 200)
+        self.assertEqual(h.get_content_type(), "video/mp4")
+        self.assertEqual(h["Accept-Ranges"], "bytes")
+        self.assertEqual(data, payload)
+        code, h, data = raw_get(f"/api/social/{p['id']}/media/0/raw", {"Range": "bytes=10-19"})
+        self.assertEqual(code, 206)
+        self.assertEqual(h["Content-Range"], f"bytes 10-19/{len(payload)}")
+        self.assertEqual(data, payload[10:20])
+        code, _, _ = raw_get(f"/api/social/{p['id']}/media/0/raw", auth=False)
+        self.assertEqual(code, 401)
+
     def test_reject_bad_media_and_text(self):
         p = call("POST", "/api/social", {"text": "bad ext"})
         self.assertEqual(call("POST", f"/api/social/{p['id']}/media",

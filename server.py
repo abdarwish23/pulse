@@ -1846,6 +1846,52 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def serve_social_media_raw(self, pid, n):
+        """Stream one social post media file with HTTP Range support.
+
+        The web player needs a real same-origin URL: the app CSP blocks data:
+        and blob: media, and Safari will not play video without Range replies."""
+        con = db()
+        try:
+            need(bool(CONFIG["social_posting"]), "social posting is disabled", 404)
+            p = _get_social(con, pid)
+            media = json.loads(p["media"])
+            need(0 <= n < len(media), "media index out of range", 404)
+            path = social_media_path(media[n])
+        finally:
+            con.close()
+        need(path.is_file(), "media file missing", 404)
+        size = path.stat().st_size
+        mime = MIME_BY_EXT.get(path.suffix.lower(), "application/octet-stream")
+        start, end, code = 0, size - 1, 200
+        m = re.match(r"bytes=(\d*)-(\d*)$", (self.headers.get("Range") or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            need(start < size and start <= end, "range not satisfiable", 416)
+            end = min(end, size - 1)
+            code = 206
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with path.open("rb") as f:
+            f.seek(start)
+            remaining = end - start + 1
+            while remaining > 0:
+                chunk = f.read(min(256 * 1024, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
     def handle_any(self, method):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
@@ -1860,6 +1906,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/network" or path.startswith("/api/network/"):
                 return agent_network.handle(self, method, path, sys.modules[__name__])
             role, who = self.identity()
+            raw_media = re.match(r"^/api/social/(\d+)/media/(\d+)/raw$", path)
+            if raw_media and method == "GET":
+                return self.serve_social_media_raw(int(raw_media.group(1)), int(raw_media.group(2)))
             con = db()
             try:
                 with con:
